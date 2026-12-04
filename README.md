@@ -8,7 +8,7 @@
 [![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-informational?style=for-the-badge)](package.json)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue?style=for-the-badge)](LICENSE)
 
-[![Node.js 22.13 or newer](https://img.shields.io/badge/node-%E2%89%A5%2022.13-339933?logo=nodedotjs&logoColor=white)](package.json)
+[![Node.js 24.6 or newer](https://img.shields.io/badge/node-%E2%89%A5%2024.6-339933?logo=nodedotjs&logoColor=white)](package.json)
 [![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![three.js 0.187](https://img.shields.io/badge/three.js-0.187-000000?logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![Preact 11](https://img.shields.io/badge/Preact-11-673AB8?logo=preact&logoColor=white)](https://preactjs.com/)
@@ -100,7 +100,7 @@ npm install
 npm start
 ```
 
-You need Node.js 22.13 or newer. The server listens on port 8420 and serves the game itself.
+You need Node.js 24.6 or newer. The server listens on port 8420 and serves the game itself.
 To join the galaxy, name another server in `primacy2.config.json`:
 
 ```json
@@ -118,8 +118,8 @@ jump across. [docs/HOSTING.md](docs/HOSTING.md) covers configuration, reachabili
   than light; fold jumps cross between systems.
 - **Phenomena:** stars of every spectral class, black holes with gravitational time dilation and
   tidal forces, neutron stars, asteroid belts, ringed giants, fuel scooping in a star's corona.
-- **Federation:** servers and pilots are identified by Ed25519 keys; every signature names its
-  algorithm, so a post-quantum hybrid can be added without breaking older peers. Servers exchange signed
+- **Federation:** servers sign with a hybrid of Ed25519 and the post-quantum ML-DSA-65, so federation
+  holds against forgery by a quantum computer; pilots are identified by Ed25519 keys. Servers exchange signed
   descriptions of their sectors; a pilot moves between servers with a signed, single-use transfer
   ticket. A receiving server rebuilds every ship from ids with its own rules, so a dishonest server
   cannot hand out impossible ships.
@@ -172,7 +172,7 @@ Galaxiekarte, und Piloten reisen mit ihrem Schiff von Server zu Server.
 
 - **Spielen:** Adresse eines Servers im Browser öffnen. Der Pilot ist ein Schlüsselpaar im Browser;
   sichere es über den Startbildschirm.
-- **Selbst hosten:** `npm install`, dann `npm start` (Node.js ab 22.13). Der Server läuft auf Port 8420.
+- **Selbst hosten:** `npm install`, dann `npm start` (Node.js ab 24.6). Der Server läuft auf Port 8420.
   Trage in `primacy2.config.json` unter `peers` einen anderen Server ein, um dich mit der Galaxie zu
   verbinden. Einzelheiten stehen in [docs/HOSTING.md](docs/HOSTING.md) (englisch).
 - **Steuerung:** WASD für Schub, Q/E rollen, Leertaste hoch, Strg oder C runter, Maus zum Drehen,

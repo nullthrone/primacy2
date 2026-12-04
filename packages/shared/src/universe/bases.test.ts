@@ -17,27 +17,41 @@ const wisp = computeShipStats(starterLoadout('wisp'));
 
 /**
  * One number per system for everything the generator made before there were ground bases:
- * `hashString(JSON.stringify(system))`, captured from the code as it was before bases were added
- * (commit 546c1e1), for four sectors of 24 systems around [10, -2, 33] with radius 18.
+ * `hashString(JSON.stringify(roundFloats(system)))`, captured from the code as it was before bases were
+ * added (commit 546c1e1), for four sectors of 24 systems around [10, -2, 33] with radius 18.
  */
 const BEFORE_BASES: Record<string, number[]> = {
   'aaaaaaaaaaaaaaaa/primacy': [
-    2115847764, 975444451, 2323262549, 3679016931, 2446993891, 1150582987, 491738963, 602952148, 714392772, 871373316, 58340023, 2577368537,
-    3663042550, 1110412799, 1505305922, 2182360956, 1538213729, 4147238884, 2175423782, 4090416613, 3007887925, 758349530, 511770778, 3782979697,
+    1677169621, 1272307411, 2807211145, 3185589528, 2762040721, 689074068, 3173070756, 247586822, 3614501902, 1235599473, 3234285920, 3801949360,
+    3343133482, 929564252, 3343029994, 3271915557, 2027444335, 2613124345, 1396776311, 3577215756, 3562212685, 2149163622, 193292003, 1203746634,
   ],
   'bcdefghijklmnopq/second-seed': [
-    1600726398, 1985260262, 2648129395, 2923142251, 234861788, 4159936389, 2824584605, 594455265, 4039078760, 2153560761, 2003661099, 922595963,
-    1861096728, 600723310, 1576657456, 2765458436, 3943878630, 3287134201, 2486970870, 2961775432, 4256375000, 777287133, 1820795371, 3730593748,
+    152393149, 3548366368, 2419658801, 3826078258, 1996028988, 228025525, 2401085768, 591027253, 3383852768, 3898535931, 3292065885, 4107335529,
+    291217019, 2643807437, 3638398582, 458057708, 1275462607, 1604130011, 1253688536, 3537085112, 79151175, 2666085842, 842992005, 2877417024,
   ],
   'q2w3e4r5t6y7abcd/': [
-    4140429042, 2017846324, 4091121899, 2282731691, 1732216457, 1785816414, 821817447, 2655354363, 3876485631, 2778682305, 1117585767, 257309275,
-    3432405119, 1601772181, 1559545335, 4227800850, 2184259019, 1681432973, 3657582565, 2234832898, 2689054839, 3454063059, 2372806093, 3028088610,
+    3965586388, 301191056, 2582572810, 1457917108, 161531478, 1352875119, 3657758549, 141663457, 275871701, 2283733561, 2099032407, 2375565347,
+    822402571, 3968341662, 3643698821, 2580873267, 3077386632, 2467862940, 4097971566, 3586710743, 1438960519, 3474125802, 1457095451, 3264519781,
   ],
   'primacytwoserver/the quick brown fox': [
-    2004391800, 2671336086, 2121135385, 2255670871, 3600881248, 3827493334, 567301386, 3814489199, 119163051, 2623865244, 3654621526, 1746848958,
-    26224198, 2457159702, 447331388, 2129695250, 2769880448, 3619342391, 2591979461, 3361967002, 272720713, 2376289744, 1077073519, 2719927843,
+    4062152866, 501687339, 1090673748, 622622509, 441642147, 2676473060, 2454544906, 3543376306, 3699532957, 821221118, 937538123, 1742622218,
+    1339496117, 175255113, 3511215857, 150746255, 4018607328, 1686850888, 3805298969, 1407009298, 3525232565, 1070749031, 1389786128, 3429058021,
   ],
 };
+
+/**
+ * Rounds every number that is not a safe integer to 12 significant digits. Math functions such as
+ * `Math.pow` may differ in the last bit between JavaScript engines and versions (Node.js 22 and 24 do),
+ * which must not count as a change of the generator.
+ */
+const roundFloats = (v: unknown): unknown =>
+  typeof v === 'number'
+    ? Number.isSafeInteger(v) ? v : Number(v.toPrecision(12))
+    : Array.isArray(v)
+      ? v.map(roundFloats)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, roundFloats(x)]))
+        : v;
 
 const SECTORS: SystemDef[][] = Object.keys(BEFORE_BASES).map((key) => {
   const cut = key.indexOf('/');
@@ -59,7 +73,7 @@ describe('what the generator made before ground bases', () => {
     Object.keys(BEFORE_BASES).forEach((key, k) => {
       const hashes = SECTORS[k]!.map((sys) => {
         bases += basesOf(sys).length;
-        return hashString(JSON.stringify({ ...sys, sites: sys.sites.filter((s) => s.kind !== 'base') }));
+        return hashString(JSON.stringify(roundFloats({ ...sys, sites: sys.sites.filter((s) => s.kind !== 'base') })));
       });
       expect(hashes, key).toEqual(BEFORE_BASES[key]);
     });

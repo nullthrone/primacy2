@@ -12,7 +12,7 @@ fix one of them in the same change.
 | Package | Runs in | Purpose |
 |---|---|---|
 | `packages/shared` | browser + Node | Types, protocol, deterministic simulation, universe generation, crypto. No DOM, no Node APIs. |
-| `packages/server` | Node >= 22.13 | Authoritative simulation, persistence (`node:sqlite`), federation, serves the built client. |
+| `packages/server` | Node >= 24.6 | Authoritative simulation, persistence (`node:sqlite`), federation, serves the built client. |
 | `packages/client` | browser | Three.js renderer, input, prediction, HUD and UI. |
 | `assets/blender` | Blender 5.x | Python generator scripts for every model; exported GLB lands in `packages/client/public/models`. |
 
@@ -224,8 +224,10 @@ expressed in a frame that turns with the body.
 
 ### Identity
 
-- A **server** owns an Ed25519 key. `serverId` = first 16 base32 chars of `sha256(publicKey)`.
-- A **player** owns an Ed25519 key generated in the browser. `playerId` is derived the same way.
+- A **server** owns a hybrid Ed25519 + ML-DSA-65 key (`ed25519+ml-dsa-65`, see below). Its
+  `serverId` is a tagged id: `h65.` followed by 32 base32 characters.
+- A **player** owns an Ed25519 key generated in the browser. `playerId` = first 16 base32 chars of
+  `sha256(publicKey)`.
   There are no accounts and no passwords; a player proves ownership by signing a server challenge.
 
 ### Signatures and algorithms
@@ -235,24 +237,30 @@ covers a domain tag (`primacy2/descriptor/v1`, `primacy2/ticket/v1`, `primacy2/a
 `primacy2/fed/v1`, `primacy2/ledger/v1`) and the canonical JSON of `body`. The auth message carries
 the same `alg` next to `key` and `sig`.
 
-- `alg` names the signature algorithm and verifiers dispatch on it. The only algorithm today is
-  `ed25519`. An object or auth message without `alg` comes from an older peer or client or from the
-  database and is verified as Ed25519; peers that predate the field ignore it. An unknown `alg` fails
-  verification.
-- An id is bound to its algorithm. Ed25519 ids keep the 16-character format above, which persisted
-  data and system ids (`<serverId>:<n>`) depend on. Any other algorithm gets an id of the form
+- `alg` names the signature algorithm and verifiers dispatch on it. There are two:
+  - `ed25519+ml-dsa-65`: server identities. A hybrid of Ed25519 and ML-DSA-65 (FIPS 204, pure mode,
+    empty context). Key, secret and signature are the Ed25519 part followed by the ML-DSA-65 part
+    (public key 32 + 1952 bytes, secret 32-byte Ed25519 seed + 32-byte ML-DSA-65 seed, signature
+    64 + 3309 bytes). A signature is valid only if both parts verify, so it holds as long as either
+    algorithm does; a quantum computer that breaks Ed25519 cannot forge a descriptor, ticket or
+    federation request. Descriptors, transfer tickets and federation envelopes must carry this `alg`;
+    anything else is refused, including a self-consistent Ed25519 server.
+  - `ed25519`: player identities and the auth message. Players stay on Ed25519: browsers have no
+    audited ML-DSA implementation yet. An auth message without `alg` is Ed25519.
+  An unknown `alg` fails verification.
+- ML-DSA-65 comes from `node:crypto` (Node.js 24.6 or newer). `shared/crypto.ts` contains none so that
+  it runs unchanged in browsers; the server installs the implementation (`server/mldsa.ts`) with
+  `installMlDsa65`. Without one, hybrid signatures fail verification and hybrid keys cannot be made.
+- An id is bound to its algorithm. Ed25519 ids keep the 16-character format above. Any other
+  algorithm gets an id of the form
   `<tag>.<32 base32 chars of sha256("primacy2/id/<alg>\n" || publicKey)>`; the tag and the dot make
   the algorithm visible, so such an id can never collide with or be read as an Ed25519 id. Verifiers
   derive the signer's id for the `alg` the object names (`signerId`) and compare it with the id the
   body claims.
 - Signatures of any algorithm other than Ed25519 also bind the algorithm name into the signed bytes
-  (`domain \n alg \n payload`); Ed25519 keeps `domain \n payload` so that existing signatures stay valid.
-- Reserved: `ed25519+ml-dsa-65` (id tag `h65`), a hybrid Ed25519 + ML-DSA-65 (FIPS 204) signature
-  for server identities, to protect federation against forgery by a quantum computer. Its id format
-  is fixed, but nothing signs or verifies it yet, so every object that claims it is refused. Using it
-  needs Node.js 24.6 or newer on every server (ML-DSA in `node:crypto`) and gives a server a new id,
-  so it waits for a release in which operators move together. Players stay on Ed25519: browsers
-  have no audited ML-DSA implementation yet.
+  (`domain \n alg \n payload`); Ed25519 signs `domain \n payload`.
+- A server whose stored identity is not a well-formed `ed25519+ml-dsa-65` key pair does not start;
+  there is no migration from Ed25519 server identities.
 
 ### Descriptors and gossip
 

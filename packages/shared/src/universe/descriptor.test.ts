@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canonicalJson, chooseSectorCenter, DEFAULT_SECTOR_RADIUS, GAME_VERSION, generateKeyPair, generateSector, idFromPublicKey,
+  canonicalJson, chooseSectorCenter, DEFAULT_SECTOR_RADIUS, GAME_VERSION, generateServerKeyPair, generateSector, idFromPublicKey,
   MAX_DESCRIPTOR_BYTES, MAX_SYSTEMS_PER_SECTOR, nearestPair, PROTOCOL_VERSION, sectorOffsets, signDescriptor, summarize,
   upsertGateSite, verifyDescriptor, type GateLink, type ServerDescriptor, type SystemDef, type Vec3,
 } from '../index.ts';
@@ -20,8 +20,8 @@ function makeDescriptor(id: string, center: Vec3, radius: number, systems: Syste
 describe('descriptor compatibility', () => {
   it('a descriptor built from a generated sector passes verifyDescriptor', () => {
     for (const count of [1, 16, MAX_SYSTEMS_PER_SECTOR]) {
-      const keys = generateKeyPair();
-      const id = idFromPublicKey(keys.publicKey);
+      const keys = generateServerKeyPair();
+      const id = idFromPublicKey(keys.publicKey, keys.alg);
       const center: Vec3 = [10, 0, -5];
       const systems = generateSector({ serverId: id, seed: 'descriptor', center, radius: DEFAULT_SECTOR_RADIUS, count });
       const signed = signDescriptor(makeDescriptor(id, center, DEFAULT_SECTOR_RADIUS, systems), keys);
@@ -36,8 +36,8 @@ describe('descriptor compatibility', () => {
 
   it('holds for many keys, seeds, radii and placements', () => {
     for (let k = 0; k < 12; k++) {
-      const keys = generateKeyPair();
-      const id = idFromPublicKey(keys.publicKey);
+      const keys = generateServerKeyPair();
+      const id = idFromPublicKey(keys.publicKey, keys.alg);
       const radius = [3, 8, DEFAULT_SECTOR_RADIUS, 40, 150, 500][k % 6]!;
       const offsets = sectorOffsets(id, `seed-${k}`, radius, 24);
       const center = chooseSectorCenter({ serverId: id, offsets, radius, peer: null, others: [], reach: 9 });
@@ -48,13 +48,13 @@ describe('descriptor compatibility', () => {
   });
 
   it('holds for a sector placed beside a peer, including its gate', () => {
-    const peerKeys = generateKeyPair();
-    const peerId = idFromPublicKey(peerKeys.publicKey);
+    const peerKeys = generateServerKeyPair();
+    const peerId = idFromPublicKey(peerKeys.publicKey, peerKeys.alg);
     const peerCenter: Vec3 = [-30, 3, 60];
     const peerSystems = generateSector({ serverId: peerId, seed: 'peer', center: peerCenter, radius: DEFAULT_SECTOR_RADIUS, count: 32 });
 
-    const keys = generateKeyPair();
-    const id = idFromPublicKey(keys.publicKey);
+    const keys = generateServerKeyPair();
+    const id = idFromPublicKey(keys.publicKey, keys.alg);
     const offsets = sectorOffsets(id, 'mine', DEFAULT_SECTOR_RADIUS, 32);
     const center = chooseSectorCenter({
       serverId: id, offsets, radius: DEFAULT_SECTOR_RADIUS, reach: 9, others: [],
@@ -83,9 +83,9 @@ describe('descriptor compatibility', () => {
   });
 
   it('is rejected when the sector was generated for another server id', () => {
-    const keys = generateKeyPair();
-    const id = idFromPublicKey(keys.publicKey);
-    const other = idFromPublicKey(generateKeyPair().publicKey);
+    const keys = generateServerKeyPair();
+    const id = idFromPublicKey(keys.publicKey, keys.alg);
+    const other = idFromPublicKey(generateServerKeyPair().publicKey, 'ed25519+ml-dsa-65');
     const systems = generateSector({ serverId: other, seed: 'descriptor', center: [0, 0, 0], radius: DEFAULT_SECTOR_RADIUS, count: 4 });
     const result = verifyDescriptor(signDescriptor(makeDescriptor(id, [0, 0, 0], DEFAULT_SECTOR_RADIUS, systems), keys), NOW);
     expect(result).toEqual({ ok: false, reason: 'system id outside own namespace' });

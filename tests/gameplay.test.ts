@@ -19,7 +19,7 @@ import {
 import { newShip, type PrimacyServer } from '@primacy2/server';
 import { gateProjects } from '../packages/server/src/modules/gates.ts';
 import { Bot } from './bot.ts';
-import { Cluster, testKeys } from './harness.ts';
+import { Cluster, testId, testKeys } from './harness.ts';
 
 const c = new Cluster();
 let A: PrimacyServer;
@@ -37,7 +37,7 @@ async function cmd(b: Bot, command: Parameters<Bot['cmd']>[0]) {
 }
 
 beforeAll(async () => {
-  const bId = idFromPublicKey(testKeys('GBeta').publicKey);
+  const bId = testId('GBeta');
   // Gates are made cheap here; the full price is checked separately below.
   // Gates are only built with servers rated partner or better; the default rating is visitor.
   A = await c.start({ name: 'GAlpha', seed: 'galpha', defaultTrust: 'partner', gateCostScale: 0.001, gates: [{ peer: bId, system: 0 }] });

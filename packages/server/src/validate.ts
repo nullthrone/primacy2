@@ -2,7 +2,7 @@
  * Strict parsing of client messages. Everything a client sends is untrusted: each field is
  * type-checked and range-checked here, and a clean object is rebuilt from the known fields only.
  */
-import { MAX_CHAT_LENGTH, isValidSystemId, normalizePips, type C2S, type Command, type ShipInput } from '@primacy2/shared';
+import { MAX_CHAT_LENGTH, MAX_LINK_ID_LENGTH, isValidSystemId, normalizePips, type C2S, type Command, type ShipInput } from '@primacy2/shared';
 
 type Check = (x: unknown) => boolean;
 
@@ -47,7 +47,7 @@ const SPECS: { [K in Command['k']]: Record<string, [Check, boolean?]> } = {
   scan: { body: [int(0, 999)] },
   sellData: {},
   wing: { op: [oneOf('invite', 'accept', 'leave', 'kick')], player: [ID, true] },
-  gateFund: { linkId: [str(64)], c: [ITEM, true], n: [AMOUNT, true], credits: [int(1, 1_000_000_000), true] },
+  gateFund: { linkId: [str(MAX_LINK_ID_LENGTH)], c: [ITEM, true], n: [AMOUNT, true], credits: [int(1, 1_000_000_000), true] },
   giveFuel: { to: [ENTITY], n: [int(1, 1000)] },
 };
 

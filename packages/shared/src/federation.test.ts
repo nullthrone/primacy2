@@ -7,6 +7,7 @@ import {
   encodeSnapshot,
   FlightMode,
   generateKeyPair,
+  generateServerKeyPair,
   HULLS,
   idFromPublicKey,
   isValidServerUrl,
@@ -35,9 +36,8 @@ import {
 
 const NOW = 1_800_000_000_000;
 
-function makeServer(name = 'Alpha') {
-  const keys = generateKeyPair();
-  const id = idFromPublicKey(keys.publicKey);
+function makeServer(name = 'Alpha', keys = generateServerKeyPair()) {
+  const id = idFromPublicKey(keys.publicKey, keys.alg);
   const desc: ServerDescriptor = {
     v: 1, id, name, url: 'http://localhost:8420', proto: PROTOCOL_VERSION, version: '0.1.0',
     pos: [10, 0, -5], radius: 18,
@@ -148,7 +148,7 @@ describe('transfer ticket', () => {
   });
   it('rejects an issuer id that does not match the signing key', () => {
     const t = make();
-    const mallory = generateKeyPair();
+    const mallory = generateServerKeyPair();
     const forged = signBody(Domain.Ticket, t.body, mallory);
     expect(verifyTicket(forged, ctx)).toEqual({ ok: false, reason: 'issuer does not match key' });
   });
@@ -314,36 +314,44 @@ describe('snapshot codec', () => {
 });
 
 describe('federation objects across signature formats', () => {
-  /** What an older peer or a persisted record holds: the same object without `alg`. */
+  /** The same object without `alg`, which verifiers read as Ed25519. */
   const stripAlg = <T>(s: Signed<T>): Signed<T> => ({ body: s.body, key: s.key, sig: s.sig });
   const withAlg = <T>(s: Signed<T>, alg: unknown): Signed<T> => ({ ...s, alg } as unknown as Signed<T>);
 
-  it('descriptors: legacy accepted, new accepted, unknown algorithm refused', () => {
+  it('descriptors: only the hybrid server algorithm is accepted', () => {
     const { keys, desc } = makeServer();
     const signed = signDescriptor(desc, keys);
-    expect(signed.alg).toBe('ed25519');
+    expect(signed.alg).toBe('ed25519+ml-dsa-65');
     expect(verifyDescriptor(signed, NOW).ok).toBe(true);
-    expect(verifyDescriptor(stripAlg(signed), NOW).ok).toBe(true);
-    expect(verifyDescriptor(withAlg(signed, 'ed25519+ml-dsa-65'), NOW)).toEqual({ ok: false, reason: 'bad signature' });
+    expect(verifyDescriptor(stripAlg(signed), NOW)).toEqual({ ok: false, reason: 'bad signature' });
+    expect(verifyDescriptor(withAlg(signed, 'ed25519'), NOW)).toEqual({ ok: false, reason: 'bad signature' });
     expect(verifyDescriptor(withAlg(signed, 'rsa'), NOW)).toEqual({ ok: false, reason: 'bad signature' });
+    // A server with an Ed25519 identity signs a self-consistent descriptor, and it is still refused.
+    const classic = makeServer('Classic', generateKeyPair());
+    const classicSigned = signDescriptor(classic.desc, classic.keys);
+    expect(verifyDescriptor(classicSigned, NOW)).toEqual({ ok: false, reason: 'not signed with the server algorithm' });
+    expect(verifyDescriptor(stripAlg(classicSigned), NOW)).toEqual({ ok: false, reason: 'not signed with the server algorithm' });
   });
-  it('tickets and envelopes: legacy accepted, unknown algorithm refused', () => {
-    const a = makeServer('A');
+  it('tickets and envelopes: only the hybrid server algorithm is accepted', () => {
     const b = makeServer('B');
     const player = generateKeyPair();
-    const ticket = issueTicket(
-      {
-        issuer: a.id, dest: b.id, playerKey: player.publicKey,
-        passport: newPassport(idFromPublicKey(player.publicKey), 'Ada', a.id),
-        arrival: { kind: 'fold', system: `${b.id}:0` }, nonce: randomNonce(), nowMs: NOW,
-      },
-      a.keys,
-    );
-    const ctx = { selfId: b.id, playerKey: player.publicKey, nowMs: NOW };
-    expect(verifyTicket(stripAlg(ticket), ctx).ok).toBe(true);
-    expect(verifyTicket(withAlg(ticket, 'ml-dsa-65'), ctx).ok).toBe(false);
-    const env = signEnvelope(a.id, b.id, { op: 'x' }, randomNonce(), NOW, a.keys);
-    expect(verifyEnvelope(stripAlg(env), b.id, NOW).ok).toBe(true);
-    expect(verifyEnvelope(withAlg(env, 'ed25519+ml-dsa-65'), b.id, NOW).ok).toBe(false);
+    for (const a of [makeServer('A'), makeServer('Classic', generateKeyPair())]) {
+      const hybrid = a.keys.alg === 'ed25519+ml-dsa-65';
+      const ticket = issueTicket(
+        {
+          issuer: a.id, dest: b.id, playerKey: player.publicKey,
+          passport: newPassport(idFromPublicKey(player.publicKey), 'Ada', a.id),
+          arrival: { kind: 'fold', system: `${b.id}:0` }, nonce: randomNonce(), nowMs: NOW,
+        },
+        a.keys,
+      );
+      const ctx = { selfId: b.id, playerKey: player.publicKey, nowMs: NOW };
+      expect(verifyTicket(ticket, ctx).ok).toBe(hybrid);
+      expect(verifyTicket(stripAlg(ticket), ctx).ok).toBe(false);
+      expect(verifyTicket(withAlg(ticket, 'ml-dsa-65'), ctx).ok).toBe(false);
+      const env = signEnvelope(a.id, b.id, { op: 'x' }, randomNonce(), NOW, a.keys);
+      expect(verifyEnvelope(env, b.id, NOW).ok).toBe(hybrid);
+      expect(verifyEnvelope(stripAlg(env), b.id, NOW).ok).toBe(false);
+    }
   });
 });

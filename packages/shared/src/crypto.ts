@@ -1,5 +1,6 @@
 /**
- * Identity and signatures. Works unchanged in browsers and Node.
+ * Identity and signatures. Works unchanged in browsers and Node; the hybrid server algorithm also
+ * needs an ML-DSA-65 implementation installed with `installMlDsa65` (the server does that).
  *
  * Every signed object is `{ body, key, sig, alg }`. The signature covers a domain tag plus the
  * canonical JSON of `body`, so a signature made for one purpose can never be replayed as another.
@@ -78,73 +79,162 @@ export function canonicalJson(value: unknown): string {
 }
 
 /**
- * Signature algorithms this build can sign and verify. Ed25519 is the only one today; a hybrid
- * Ed25519 + ML-DSA-65 algorithm for server identities is planned (see `IdAlg`).
+ * Signature algorithms.
+ *
+ * - `ed25519`: player identities (browsers have no audited ML-DSA implementation yet).
+ * - `ed25519+ml-dsa-65`: server identities. A hybrid of Ed25519 and ML-DSA-65 (FIPS 204): the key,
+ *   the secret and the signature are the Ed25519 part followed by the ML-DSA-65 part, and a signature
+ *   is valid only if both parts verify. It stays secure as long as either algorithm holds.
  */
-export type SigAlg = 'ed25519';
+export type SigAlg = 'ed25519' | 'ed25519+ml-dsa-65';
 
-/**
- * Algorithms an identity id can be derived for. `ed25519+ml-dsa-65` is reserved for the planned
- * hybrid server identity: its id format is fixed so that it can never collide with or be read as an
- * Ed25519 id, but nothing signs or verifies it yet, so every object that claims it is rejected.
- */
-export type IdAlg = SigAlg | 'ed25519+ml-dsa-65';
+/** Algorithms an identity id can be derived for. */
+export type IdAlg = SigAlg;
 
 /** The algorithm of signed objects and auth messages that carry no `alg` field. */
 export const LEGACY_SIG_ALG: SigAlg = 'ed25519';
+/** The only algorithm servers sign with and the only one accepted for server-signed objects. */
+export const SERVER_SIG_ALG: SigAlg = 'ed25519+ml-dsa-65';
+/** The algorithm player identities use. */
+export const PLAYER_SIG_ALG: SigAlg = 'ed25519';
+
+const ED_PK = 32;
+const ED_SK = 32;
+const ED_SIG = 64;
+const MLDSA65_PK = 1952;
+const MLDSA65_SEED = 32;
+const MLDSA65_SIG = 3309;
+
+/**
+ * An ML-DSA-65 implementation (FIPS 204, pure mode, empty context). This module ships none, so that it
+ * runs unchanged in browsers; Node installs one built on `node:crypto` (server `mldsa.ts`).
+ */
+export interface MlDsa65 {
+  /** A fresh 32-byte seed and its 1952-byte public key. */
+  keygen(): { seed: Uint8Array; publicKey: Uint8Array };
+  publicKeyOf(seed: Uint8Array): Uint8Array;
+  sign(seed: Uint8Array, msg: Uint8Array): Uint8Array;
+  /** Must not throw on malformed input. */
+  verify(sig: Uint8Array, msg: Uint8Array, publicKey: Uint8Array): boolean;
+}
+
+let mldsa: MlDsa65 | null = null;
+
+/** Installs the ML-DSA-65 implementation that hybrid signing and verification use. */
+export function installMlDsa65(impl: MlDsa65): void {
+  mldsa = impl;
+}
+
+function requireMlDsa(): MlDsa65 {
+  if (!mldsa) throw new Error('ML-DSA-65 is not available in this runtime');
+  return mldsa;
+}
 
 interface AlgSpec {
   /** Public key length in bytes. */
   publicKeyBytes: number;
+  /** Secret key length in bytes. */
+  secretKeyBytes: number;
+  /** Signature length in bytes. */
+  sigBytes: number;
   /** Prefix of ids for this algorithm; `null` is the untagged legacy id format. */
   idTag: string | null;
-  /** Signature length in bytes; absent for reserved algorithms that cannot be verified yet. */
-  sigBytes?: number;
-  verify?: (sig: Uint8Array, msg: Uint8Array, pk: Uint8Array) => boolean;
+  available: () => boolean;
+  keygen: () => { sk: Uint8Array; pk: Uint8Array };
+  publicKeyOf: (sk: Uint8Array) => Uint8Array;
+  sign: (msg: Uint8Array, sk: Uint8Array) => Uint8Array;
+  verify: (sig: Uint8Array, msg: Uint8Array, pk: Uint8Array) => boolean;
 }
 
-const ALGS: Readonly<Record<IdAlg, AlgSpec>> = {
-  ed25519: { publicKeyBytes: 32, idTag: null, sigBytes: 64, verify: (sig, msg, pk) => ed.verify(sig, msg, pk) },
-  // Ed25519 public key (32 bytes) followed by the ML-DSA-65 public key (1952 bytes, FIPS 204).
-  'ed25519+ml-dsa-65': { publicKeyBytes: 32 + 1952, idTag: 'h65' },
+const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a);
+  out.set(b, a.length);
+  return out;
+};
+
+const ALGS: Readonly<Record<SigAlg, AlgSpec>> = {
+  ed25519: {
+    publicKeyBytes: ED_PK,
+    secretKeyBytes: ED_SK,
+    sigBytes: ED_SIG,
+    idTag: null,
+    available: () => true,
+    keygen: () => {
+      const { secretKey, publicKey } = ed.keygen();
+      return { sk: secretKey, pk: publicKey };
+    },
+    publicKeyOf: (sk) => ed.getPublicKey(sk),
+    sign: (msg, sk) => ed.sign(msg, sk),
+    verify: (sig, msg, pk) => ed.verify(sig, msg, pk),
+  },
+  'ed25519+ml-dsa-65': {
+    publicKeyBytes: ED_PK + MLDSA65_PK,
+    secretKeyBytes: ED_SK + MLDSA65_SEED,
+    sigBytes: ED_SIG + MLDSA65_SIG,
+    idTag: 'h65',
+    available: () => mldsa !== null,
+    keygen: () => {
+      const m = requireMlDsa().keygen();
+      const e = ed.keygen();
+      return { sk: concat(e.secretKey, m.seed), pk: concat(e.publicKey, m.publicKey) };
+    },
+    publicKeyOf: (sk) => concat(ed.getPublicKey(sk.subarray(0, ED_SK)), requireMlDsa().publicKeyOf(sk.subarray(ED_SK))),
+    sign: (msg, sk) => concat(ed.sign(msg, sk.subarray(0, ED_SK)), requireMlDsa().sign(sk.subarray(ED_SK), msg)),
+    verify: (sig, msg, pk) => {
+      const m = mldsa;
+      if (!m) return false;
+      // Both halves must verify; evaluate both so the result does not depend on which one fails.
+      const classical = ed.verify(sig.subarray(0, ED_SIG), msg, pk.subarray(0, ED_PK));
+      const pq = m.verify(sig.subarray(ED_SIG), msg, pk.subarray(ED_PK));
+      return classical && pq;
+    },
+  },
 };
 
 /** Maps an `alg` field to a known algorithm: absent means Ed25519, anything unknown is null. */
-function resolveAlg(alg: unknown): IdAlg | null {
+function resolveAlg(alg: unknown): SigAlg | null {
   if (alg === undefined) return LEGACY_SIG_ALG;
-  return typeof alg === 'string' && Object.prototype.hasOwnProperty.call(ALGS, alg) ? (alg as IdAlg) : null;
+  return typeof alg === 'string' && Object.prototype.hasOwnProperty.call(ALGS, alg) ? (alg as SigAlg) : null;
 }
 
-/** True if this build can verify signatures of `alg` (absent counts as Ed25519). */
+/** True if this runtime can verify signatures of `alg` (absent counts as Ed25519). */
 export function isSupportedSigAlg(alg: unknown): boolean {
   const a = resolveAlg(alg);
-  return a !== null && ALGS[a].verify !== undefined;
+  return a !== null && ALGS[a].available();
 }
 
 export interface KeyPair {
-  /** 32-byte Ed25519 seed, hex. Never leaves its owner. */
+  /** Secret key, hex: the Ed25519 seed (32 bytes), for hybrid keys followed by the ML-DSA-65 seed (32 bytes). Never leaves its owner. */
   secretKey: string;
-  /** 32-byte Ed25519 public key, hex. */
+  /** Public key, hex: Ed25519 (32 bytes), for hybrid keys followed by ML-DSA-65 (1952 bytes). */
   publicKey: string;
   /** Signature algorithm of the pair. Absent in identities stored before the field existed: Ed25519. */
   alg?: SigAlg;
 }
 
-export function generateKeyPair(): KeyPair {
-  const { secretKey, publicKey } = ed.keygen();
-  return { secretKey: toHex(secretKey), publicKey: toHex(publicKey) };
+/** A new key pair; Ed25519 (player identities) by default. */
+export function generateKeyPair(alg: SigAlg = PLAYER_SIG_ALG): KeyPair {
+  const { sk, pk } = ALGS[alg].keygen();
+  return alg === LEGACY_SIG_ALG ? { secretKey: toHex(sk), publicKey: toHex(pk) } : { secretKey: toHex(sk), publicKey: toHex(pk), alg };
 }
 
-export function publicKeyOf(secretKeyHex: string): string {
-  const sk = fromHex(secretKeyHex, 32);
+/** A new server identity (`SERVER_SIG_ALG`). Needs ML-DSA-65 (see `installMlDsa65`). */
+export function generateServerKeyPair(): KeyPair {
+  return generateKeyPair(SERVER_SIG_ALG);
+}
+
+export function publicKeyOf(secretKeyHex: string, alg: SigAlg = LEGACY_SIG_ALG): string {
+  const spec = ALGS[alg];
+  const sk = fromHex(secretKeyHex, spec.secretKeyBytes);
   if (!sk) throw new Error('invalid secret key');
-  return toHex(ed.getPublicKey(sk));
+  return toHex(spec.publicKeyOf(sk));
 }
 
 /**
  * Id derived from a public key. Used for both server ids and player ids.
  *
- * - Ed25519 (the default, and every id that exists today): 16 base32 characters of
+ * - Ed25519 (player ids): 16 base32 characters of
  *   `sha256(publicKey)`. This format is frozen; persisted ids and system ids depend on it.
  * - Any other algorithm: `<tag>.` followed by 32 base32 characters of
  *   `sha256("primacy2/id/<alg>\n" || publicKey)`. The tag and the dot make the algorithm visible and
@@ -224,25 +314,27 @@ export interface Signed<T> {
  * The signed bytes. Ed25519 keeps the original `domain \n payload` so that old signatures stay
  * valid; every other algorithm also binds its name into the message.
  */
-const message = (domain: string, payload: string, alg: IdAlg): Uint8Array =>
+const message = (domain: string, payload: string, alg: SigAlg): Uint8Array =>
   enc.encode(alg === LEGACY_SIG_ALG ? domain + '\n' + payload : domain + '\n' + alg + '\n' + payload);
 
 export function signText(domain: Domain, text: string, secretKeyHex: string, alg: SigAlg = LEGACY_SIG_ALG): string {
-  if (alg !== 'ed25519') throw new Error('unsupported signature algorithm');
-  const sk = fromHex(secretKeyHex, 32);
+  const a = resolveAlg(alg);
+  if (!a) throw new Error('unsupported signature algorithm');
+  const spec = ALGS[a];
+  const sk = fromHex(secretKeyHex, spec.secretKeyBytes);
   if (!sk) throw new Error('invalid secret key');
-  return toHex(ed.sign(message(domain, text, alg), sk));
+  return toHex(spec.sign(message(domain, text, a), sk));
 }
 
 /**
- * Verifies with the algorithm named by `alg`; an absent `alg` is Ed25519, an unknown or reserved
- * one fails. Never throws; malformed keys or signatures simply fail verification.
+ * Verifies with the algorithm named by `alg`; an absent `alg` is Ed25519, an unknown one (or the
+ * hybrid one where ML-DSA-65 is not installed) fails. Never throws; malformed keys or signatures simply fail verification.
  */
 export function verifyText(domain: Domain, text: string, sigHex: unknown, publicKeyHex: unknown, alg?: unknown): boolean {
   const a = resolveAlg(alg);
   if (!a) return false;
   const spec = ALGS[a];
-  if (!spec.verify || spec.sigBytes === undefined) return false;
+  if (!spec.available()) return false;
   const sig = fromHex(sigHex, spec.sigBytes);
   const pk = fromHex(publicKeyHex, spec.publicKeyBytes);
   if (!sig || !pk) return false;
@@ -254,7 +346,7 @@ export function verifyText(domain: Domain, text: string, sigHex: unknown, public
 }
 
 export function signBody<T>(domain: Domain, body: T, keys: KeyPair): Signed<T> {
-  const alg = keys.alg ?? LEGACY_SIG_ALG;
+  const alg: SigAlg = keys.alg ?? LEGACY_SIG_ALG;
   return { body, key: keys.publicKey, sig: signText(domain, canonicalJson(body), keys.secretKey, alg), alg };
 }
 

@@ -5,13 +5,14 @@
 import {
   DESCRIPTOR_MAX_AGE_MS,
   MAX_CLOCK_SKEW_MS,
+  MAX_LINK_ID_LENGTH,
   MAX_NAME_LENGTH,
   MAX_RATED_PEERS,
   MAX_SYSTEMS_PER_SECTOR,
   PROTOCOL_VERSION,
   TICKET_TTL_MS,
 } from './constants.ts';
-import { Domain, idFromPublicKey, isValidId, signBody, signerId, verifySigned, type KeyPair, type Signed } from './crypto.ts';
+import { Domain, SERVER_SIG_ALG, idFromPublicKey, isValidId, isValidSystemId, signBody, signerId, verifySigned, type KeyPair, type Signed } from './crypto.ts';
 import { v3, type Vec3 } from './math.ts';
 import type { Passport } from './pilot.ts';
 import type { ShipLimits } from './trade.ts';
@@ -160,6 +161,7 @@ export function signDescriptor(desc: ServerDescriptor, keys: KeyPair): Signed<Se
  */
 export function verifyDescriptor(signed: unknown, nowMs: number): VerifyResult<Signed<ServerDescriptor>> {
   if (!verifySigned<ServerDescriptor>(Domain.Descriptor, signed)) return fail('bad signature');
+  if (signed.alg !== SERVER_SIG_ALG) return fail('not signed with the server algorithm');
   const d = signed.body as Partial<ServerDescriptor>;
   if (d.v !== 1) return fail('unsupported descriptor version');
   if (!isValidId(d.id) || d.id !== signerId(signed)) return fail('id does not match key');
@@ -196,9 +198,9 @@ export function verifyDescriptor(signed: unknown, nowMs: number): VerifyResult<S
   if (!Array.isArray(d.gates) || d.gates.length > 64) return fail('bad gates');
   for (const g of d.gates as Partial<GateLink>[]) {
     if (!g || typeof g !== 'object') return fail('bad gate');
-    if (!isText(g.linkId, 64) || !seen.has(g.system as string) || !isValidId(g.peer)) return fail('bad gate fields');
+    if (!isText(g.linkId, MAX_LINK_ID_LENGTH) || !seen.has(g.system as string) || !isValidId(g.peer)) return fail('bad gate fields');
     if (typeof g.site !== 'number' || !Number.isInteger(g.site)) return fail('bad gate site');
-    if (!isText(g.remoteSystem, 24) || !GATE_STATES.has(g.state as string)) return fail('bad gate state');
+    if (!isValidSystemId(g.remoteSystem) || !GATE_STATES.has(g.state as string)) return fail('bad gate state');
     if (typeof g.progress !== 'number' || !(g.progress >= 0 && g.progress <= 1)) return fail('bad gate progress');
   }
 
@@ -260,6 +262,7 @@ export interface TicketContext {
  */
 export function verifyTicket(signed: unknown, ctx: TicketContext): VerifyResult<TransferTicket> {
   if (!verifySigned<TransferTicket>(Domain.Ticket, signed)) return fail('bad signature');
+  if (signed.alg !== SERVER_SIG_ALG) return fail('not signed with the server algorithm');
   const t = signed.body as Partial<TransferTicket>;
   if (t.v !== 1) return fail('unsupported ticket version');
   if (!isValidId(t.issuer) || t.issuer !== signerId(signed)) return fail('issuer does not match key');
@@ -299,6 +302,7 @@ export function signEnvelope<T>(from: string, to: string, payload: T, nonce: str
 /** Verifies a server-to-server request: signature, sender id, addressee and freshness. */
 export function verifyEnvelope<T>(signed: unknown, selfId: string, nowMs: number): VerifyResult<FedEnvelope<T>> {
   if (!verifySigned<FedEnvelope<T>>(Domain.Fed, signed)) return fail('bad signature');
+  if (signed.alg !== SERVER_SIG_ALG) return fail('not signed with the server algorithm');
   const e = signed.body as Partial<FedEnvelope<T>>;
   if (!isValidId(e.from) || e.from !== signerId(signed)) return fail('sender does not match key');
   if (e.to !== selfId) return fail('wrong addressee');

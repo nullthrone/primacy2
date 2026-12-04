@@ -2,15 +2,19 @@
  * Test harness: real servers on ephemeral ports with a shared, manually advanced clock, so
  * minutes of simulated flight run in well under a second of wall time.
  */
-import { DT, UNIVERSE_EPOCH_MS, publicKeyOf, sha256Hex, type KeyPair } from '@primacy2/shared';
+import { DT, SERVER_SIG_ALG, UNIVERSE_EPOCH_MS, idFromPublicKey, publicKeyOf, sha256Hex, type KeyPair } from '@primacy2/shared';
 import { startServer, type PrimacyServer, type ServerConfig } from '@primacy2/server';
 import type { Bot } from './bot.ts';
 
 /** A fixed identity derived from a label, so a test server has the same id and sector on every run. */
 export function testKeys(label: string): KeyPair {
-  const secretKey = sha256Hex('primacy2-test:' + label);
-  return { secretKey, publicKey: publicKeyOf(secretKey) };
+  // Ed25519 seed followed by the ML-DSA-65 seed.
+  const secretKey = sha256Hex('primacy2-test:' + label) + sha256Hex('primacy2-test/ml-dsa-65:' + label);
+  return { secretKey, publicKey: publicKeyOf(secretKey, SERVER_SIG_ALG), alg: SERVER_SIG_ALG };
 }
+
+/** The server id of `testKeys(label)`. */
+export const testId = (label: string): string => idFromPublicKey(testKeys(label).publicKey, SERVER_SIG_ALG);
 
 export class Cluster {
   /** Shared wall clock in milliseconds. */
@@ -19,12 +23,13 @@ export class Cluster {
   readonly bots = new Set<Bot>();
   readonly logs: string[] = [];
 
-  async start(over: Partial<ServerConfig>): Promise<PrimacyServer> {
+  /** Starts a server; its identity is `testKeys(identity)`, by default `testKeys(name)`. */
+  async start(over: Partial<ServerConfig>, identity?: string): Promise<PrimacyServer> {
     const server = await startServer(
       // No base licence in the tests: they count the licence exactly. The base has its own test in trade.test.ts.
       { host: '127.0.0.1', port: 0, dataDir: ':memory:', systems: 8, bootstrapWaitMs: 2_000, importLicenceBase: 0, ...over },
       {
-        now: () => this.nowMs, autoTick: false, keys: testKeys(over.name ?? `server-${this.servers.length}`),
+        now: () => this.nowMs, autoTick: false, keys: testKeys(identity ?? over.name ?? `server-${this.servers.length}`),
         log: (m) => this.logs.push(`${over.name ?? '?'}: ${m}`),
       },
     );

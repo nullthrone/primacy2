@@ -1,3 +1,4 @@
+export { nodeMlDsa65 } from './mldsa.ts';
 export { startServer, type PrimacyServer, type ServerOptions } from './server.ts';
 export { makeConfig, loadConfig, DEFAULT_CONFIG, type ServerConfig } from './config.ts';
 export { World } from './world.ts';
