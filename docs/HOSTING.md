@@ -158,6 +158,9 @@ The database in `dataDir` holds your server key. The key *is* your sector: other
 by it, and pilots who left through your sector return to it. If you lose the database, you lose the
 sector's identity and its pilots' local records. Never share the database file.
 
+Signatures name their algorithm (Ed25519 today, see `docs/ARCHITECTURE.md`, "Signatures and
+algorithms"). Servers that do not yet send it remain fully compatible in both directions.
+
 ## Endpoints
 
 | Path | Purpose |

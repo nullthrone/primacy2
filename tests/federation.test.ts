@@ -26,6 +26,7 @@ import {
 import type { PrimacyServer } from '@primacy2/server';
 import { Bot } from './bot.ts';
 import { Cluster } from './harness.ts';
+import { parseClientMessage } from '../packages/server/src/validate.ts';
 
 const c = new Cluster();
 let A: PrimacyServer;
@@ -367,5 +368,27 @@ describe('federation', () => {
     const blocked = await refused(A.url, { keys: second.keys, ticket: second.handoff!.ticket });
     expect(blocked.authFail).toMatchObject({ code: 'ticket' });
     expect(blocked.authFail!.msg).toMatch(/blocked/);
+  });
+});
+
+describe('auth signature algorithm', () => {
+  it('keeps alg when given and leaves it out for older clients', () => {
+    const auth = { t: 'auth', key: 'ab'.repeat(32), sig: 'cd'.repeat(64), name: 'Ada' };
+    expect(parseClientMessage(JSON.stringify(auth))).toEqual({ ...auth, ticket: undefined });
+    expect(parseClientMessage(JSON.stringify({ ...auth, alg: 'ed25519' }))).toEqual({ ...auth, ticket: undefined, alg: 'ed25519' });
+    expect(parseClientMessage(JSON.stringify({ ...auth, alg: 7 }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ ...auth, alg: 'x'.repeat(33) }))).toBeNull();
+  });
+
+  it('a server accepts Ed25519 with and without alg and refuses any other algorithm', async () => {
+    const legacy = await Bot.connect(A.url, { name: 'No Alg' });
+    expect(legacy.pilot).not.toBeNull();
+    legacy.close();
+    const explicit = await Bot.connect(A.url, { name: 'Explicit', alg: 'ed25519' });
+    expect(explicit.pilot).not.toBeNull();
+    explicit.close();
+    for (const alg of ['ed25519+ml-dsa-65', 'rsa']) {
+      expect((await refused(A.url, { name: 'Other', alg })).authFail).toMatchObject({ code: 'signature' });
+    }
   });
 });

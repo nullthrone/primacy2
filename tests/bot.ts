@@ -32,6 +32,8 @@ export interface BotOptions {
   keys?: KeyPair;
   name?: string;
   ticket?: Signed<TransferTicket>;
+  /** Sent as the auth message's `alg`; left out by default, as older clients do. */
+  alg?: string;
 }
 
 export type CmdReply = { ok: boolean; err?: string; data?: unknown };
@@ -107,6 +109,7 @@ export class Bot {
         this.serverId = m.server.id;
         this.send({
           t: 'auth', key: this.keys.publicKey, name: this.name, ticket: opts.ticket,
+          ...(opts.alg !== undefined ? { alg: opts.alg } : {}),
           sig: signText(Domain.Auth, authMessage(m.nonce, m.server.id), this.keys.secretKey),
         });
         break;

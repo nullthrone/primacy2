@@ -53,7 +53,8 @@ export type Command =
 
 export type C2S =
   | { t: 'hello'; proto: number }
-  | { t: 'auth'; key: string; sig: string; name: string; ticket?: Signed<TransferTicket> }
+  /** `alg` names the signature algorithm of `key` and `sig`; absent means Ed25519 (older clients). */
+  | { t: 'auth'; key: string; sig: string; name: string; ticket?: Signed<TransferTicket>; alg?: string }
   | { t: 'in'; i: ShipInput }
   | { t: 'ping'; c: number }
   | { t: 'cmd'; id: number; c: Command };

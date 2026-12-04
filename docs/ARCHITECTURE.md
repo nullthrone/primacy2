@@ -228,6 +228,32 @@ expressed in a frame that turns with the body.
 - A **player** owns an Ed25519 key generated in the browser. `playerId` is derived the same way.
   There are no accounts and no passwords; a player proves ownership by signing a server challenge.
 
+### Signatures and algorithms
+
+Every signed object is `{ body, key, sig, alg }` (`Signed<T>` in `shared/crypto.ts`). The signature
+covers a domain tag (`primacy2/descriptor/v1`, `primacy2/ticket/v1`, `primacy2/auth/v1`,
+`primacy2/fed/v1`, `primacy2/ledger/v1`) and the canonical JSON of `body`. The auth message carries
+the same `alg` next to `key` and `sig`.
+
+- `alg` names the signature algorithm and verifiers dispatch on it. The only algorithm today is
+  `ed25519`. An object or auth message without `alg` comes from an older peer or client or from the
+  database and is verified as Ed25519; peers that predate the field ignore it. An unknown `alg` fails
+  verification.
+- An id is bound to its algorithm. Ed25519 ids keep the 16-character format above, which persisted
+  data and system ids (`<serverId>:<n>`) depend on. Any other algorithm gets an id of the form
+  `<tag>.<32 base32 chars of sha256("primacy2/id/<alg>\n" || publicKey)>`; the tag and the dot make
+  the algorithm visible, so such an id can never collide with or be read as an Ed25519 id. Verifiers
+  derive the signer's id for the `alg` the object names (`signerId`) and compare it with the id the
+  body claims.
+- Signatures of any algorithm other than Ed25519 also bind the algorithm name into the signed bytes
+  (`domain \n alg \n payload`); Ed25519 keeps `domain \n payload` so that existing signatures stay valid.
+- Reserved: `ed25519+ml-dsa-65` (id tag `h65`), a hybrid Ed25519 + ML-DSA-65 (FIPS 204) signature
+  for server identities, to protect federation against forgery by a quantum computer. Its id format
+  is fixed, but nothing signs or verifies it yet, so every object that claims it is refused. Using it
+  needs Node.js 24.6 or newer on every server (ML-DSA in `node:crypto`) and gives a server a new id,
+  so it waits for a release in which operators move together. Players stay on Ed25519: browsers
+  have no audited ML-DSA implementation yet.
+
 ### Descriptors and gossip
 
 Every server publishes a signed `ServerDescriptor` (name, public URL, sector position, system list,

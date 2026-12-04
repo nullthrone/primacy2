@@ -11,7 +11,7 @@ import {
   PROTOCOL_VERSION,
   TICKET_TTL_MS,
 } from './constants.ts';
-import { Domain, idFromPublicKey, isValidId, signBody, verifySigned, type KeyPair, type Signed } from './crypto.ts';
+import { Domain, idFromPublicKey, isValidId, signBody, signerId, verifySigned, type KeyPair, type Signed } from './crypto.ts';
 import { v3, type Vec3 } from './math.ts';
 import type { Passport } from './pilot.ts';
 import type { ShipLimits } from './trade.ts';
@@ -162,7 +162,7 @@ export function verifyDescriptor(signed: unknown, nowMs: number): VerifyResult<S
   if (!verifySigned<ServerDescriptor>(Domain.Descriptor, signed)) return fail('bad signature');
   const d = signed.body as Partial<ServerDescriptor>;
   if (d.v !== 1) return fail('unsupported descriptor version');
-  if (!isValidId(d.id) || d.id !== idFromPublicKey(signed.key)) return fail('id does not match key');
+  if (!isValidId(d.id) || d.id !== signerId(signed)) return fail('id does not match key');
   if (!isText(d.name, 48)) return fail('bad name');
   if (!isValidServerUrl(d.url)) return fail('bad url');
   if (d.proto !== PROTOCOL_VERSION) return fail('protocol mismatch');
@@ -262,7 +262,7 @@ export function verifyTicket(signed: unknown, ctx: TicketContext): VerifyResult<
   if (!verifySigned<TransferTicket>(Domain.Ticket, signed)) return fail('bad signature');
   const t = signed.body as Partial<TransferTicket>;
   if (t.v !== 1) return fail('unsupported ticket version');
-  if (!isValidId(t.issuer) || t.issuer !== idFromPublicKey(signed.key)) return fail('issuer does not match key');
+  if (!isValidId(t.issuer) || t.issuer !== signerId(signed)) return fail('issuer does not match key');
   if (t.issuer === ctx.selfId) return fail('ticket issued by this server');
   if (t.dest !== ctx.selfId) return fail('ticket is for another server');
   if (typeof t.nonce !== 'string' || !/^[0-9a-f]{32}$/.test(t.nonce)) return fail('bad nonce');
@@ -300,7 +300,7 @@ export function signEnvelope<T>(from: string, to: string, payload: T, nonce: str
 export function verifyEnvelope<T>(signed: unknown, selfId: string, nowMs: number): VerifyResult<FedEnvelope<T>> {
   if (!verifySigned<FedEnvelope<T>>(Domain.Fed, signed)) return fail('bad signature');
   const e = signed.body as Partial<FedEnvelope<T>>;
-  if (!isValidId(e.from) || e.from !== idFromPublicKey(signed.key)) return fail('sender does not match key');
+  if (!isValidId(e.from) || e.from !== signerId(signed)) return fail('sender does not match key');
   if (e.to !== selfId) return fail('wrong addressee');
   if (typeof e.at !== 'number' || Math.abs(nowMs - e.at) > MAX_CLOCK_SKEW_MS) return fail('stale request');
   if (typeof e.nonce !== 'string' || e.nonce.length < 16 || e.nonce.length > 64) return fail('bad nonce');
