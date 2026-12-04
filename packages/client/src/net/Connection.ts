@@ -108,8 +108,8 @@ export class Connection {
             this.serverId = m.server.id;
             this.serverName = m.server.name;
             this.send({
-              t: 'auth', key: this.keys.publicKey, name: this.name, ticket: this.ticket,
-              sig: signText(Domain.Auth, authMessage(m.nonce, m.server.id), this.keys.secretKey),
+              t: 'auth', key: this.keys.publicKey, name: this.name, ticket: this.ticket, alg: this.keys.alg ?? 'ed25519',
+              sig: signText(Domain.Auth, authMessage(m.nonce, m.server.id), this.keys.secretKey, this.keys.alg),
             });
             return;
           case 'authFail':

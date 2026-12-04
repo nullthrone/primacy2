@@ -125,11 +125,11 @@ export class Session implements Connection {
       case 'auth': {
         if (this.state !== 'challenged') return;
         this.state = 'authing';
-        if (!verifyText(Domain.Auth, authMessage(this.nonce, this.world.id), msg.sig, msg.key)) {
+        if (!verifyText(Domain.Auth, authMessage(this.nonce, this.world.id), msg.sig, msg.key, msg.alg)) {
           this.sendMsg({ t: 'authFail', code: 'signature', msg: 'Signature check failed.' });
           return this.close('Authentication failed.');
         }
-        const playerId = idFromPublicKey(msg.key);
+        const playerId = idFromPublicKey(msg.key, msg.alg);
         void this.world.login(this, msg.key, playerId, msg.name, msg.ticket).then(
           (res) => {
             if (this.state !== 'authing') {

@@ -180,7 +180,7 @@ export function makeConfig(over: Partial<ServerConfig> = {}): ServerConfig {
   if (!(c.tariff >= 0 && c.tariff <= 1)) problems.push('tariff must be 0..1');
   if (!(c.insuranceRate >= 0 && c.insuranceRate <= 1)) problems.push('insuranceRate must be 0..1');
   for (const g of c.gates) {
-    if (!g || typeof g.peer !== 'string' || !/^[a-z2-7]{16}$/.test(g.peer)) problems.push('gates[].peer must be a server id');
+    if (!g || !isValidId(g.peer)) problems.push('gates[].peer must be a server id');
     else if (g.system !== undefined && !(Number.isInteger(g.system) && g.system >= 0 && g.system < c.systems)) {
       problems.push(`gates[].system must be a system index below ${c.systems}`);
     }

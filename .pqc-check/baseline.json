@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "deadline": "2029-12-31",
+      "fingerprint": "72d5e12387459ae3d722d2d415d4895c",
+      "path": "packages/shared/package.json",
+      "rule": "PQC-PRIM-005",
+      "snippet": "\"@noble/ed25519\": \"^3.2.0\","
+    }
+  ],
+  "version": 1
+}

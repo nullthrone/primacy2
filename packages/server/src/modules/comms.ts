@@ -2,7 +2,7 @@
  * Galaxy-wide chat: messages on the `lattice` channel are relayed to linked servers, which show
  * them and pass them on once more. Every relayed message is treated as hostile input.
  */
-import { MAX_CHAT_LENGTH, randomNonce, sanitizeName, type ChatMessage } from '@primacy2/shared';
+import { MAX_CHAT_LENGTH, isValidId, randomNonce, sanitizeName, type ChatMessage } from '@primacy2/shared';
 import type { GameModule } from '../game.ts';
 import type { World } from '../world.ts';
 import { cleanChat } from './core.ts';
@@ -54,7 +54,7 @@ export const commsModule: GameModule = {
 
       const r = payload as Partial<Relay> | null;
       if (!r || typeof r.id !== 'string' || r.id.length < 16 || r.id.length > 64) return { ok: false };
-      if (typeof r.origin !== 'string' || !/^[a-z2-7]{16}$/.test(r.origin) || r.origin === world.id) return { ok: false };
+      if (!isValidId(r.origin) || r.origin === world.id) return { ok: false };
       if (typeof r.hops !== 'number' || !(r.hops >= 0 && r.hops < MAX_HOPS)) return { ok: false };
       if (typeof r.text !== 'string' || r.text.length > MAX_CHAT_LENGTH * 2 || !r.from || typeof r.from.id !== 'string') return { ok: false };
       if (world.fed.trustOf(r.origin) === 'blocked') return { ok: false };

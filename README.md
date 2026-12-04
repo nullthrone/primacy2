@@ -118,7 +118,8 @@ jump across. [docs/HOSTING.md](docs/HOSTING.md) covers configuration, reachabili
   than light; fold jumps cross between systems.
 - **Phenomena:** stars of every spectral class, black holes with gravitational time dilation and
   tidal forces, neutron stars, asteroid belts, ringed giants, fuel scooping in a star's corona.
-- **Federation:** servers and pilots are identified by Ed25519 keys. Servers exchange signed
+- **Federation:** servers and pilots are identified by Ed25519 keys; every signature names its
+  algorithm, so a post-quantum hybrid can be added without breaking older peers. Servers exchange signed
   descriptions of their sectors; a pilot moves between servers with a signed, single-use transfer
   ticket. A receiving server rebuilds every ship from ids with its own rules, so a dishonest server
   cannot hand out impossible ships.

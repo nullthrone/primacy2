@@ -2,7 +2,7 @@
  * Strict parsing of client messages. Everything a client sends is untrusted: each field is
  * type-checked and range-checked here, and a clean object is rebuilt from the known fields only.
  */
-import { MAX_CHAT_LENGTH, normalizePips, type C2S, type Command, type ShipInput } from '@primacy2/shared';
+import { MAX_CHAT_LENGTH, isValidSystemId, normalizePips, type C2S, type Command, type ShipInput } from '@primacy2/shared';
 
 type Check = (x: unknown) => boolean;
 
@@ -15,7 +15,7 @@ const fin = (x: unknown, lo: number, hi: number): number | null =>
   typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : null;
 
 const ID = str(16, 16);
-const SYSTEM_ID = (x: unknown): boolean => typeof x === 'string' && /^[a-z2-7]{16}:\d{1,3}$/.test(x);
+const SYSTEM_ID = (x: unknown): boolean => isValidSystemId(x);
 const ITEM = (x: unknown): boolean => typeof x === 'string' && /^[a-z0-9_]{1,32}$/.test(x);
 const AMOUNT = int(1, 100_000);
 const ANCHOR = int(0, 100_000);
@@ -119,9 +119,11 @@ export function parseClientMessage(text: string): C2S | null {
       if (typeof r.key !== 'string' || !/^[0-9a-f]{64}$/.test(r.key)) return null;
       if (typeof r.sig !== 'string' || !/^[0-9a-f]{128}$/.test(r.sig)) return null;
       if (typeof r.name !== 'string' || r.name.length > 96) return null;
+      // Absent means Ed25519; an unknown algorithm is kept here and refused by `verifyText`.
+      if (r.alg !== undefined && (typeof r.alg !== 'string' || r.alg.length > 32)) return null;
       // The ticket is validated cryptographically and structurally by `verifyTicket`.
       const ticket = r.ticket && typeof r.ticket === 'object' ? (r.ticket as never) : undefined;
-      return { t: 'auth', key: r.key, sig: r.sig, name: r.name, ticket };
+      return { t: 'auth', key: r.key, sig: r.sig, name: r.name, ticket, ...(r.alg !== undefined ? { alg: r.alg as string } : {}) };
     }
     default:
       return null;

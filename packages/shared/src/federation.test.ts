@@ -312,3 +312,38 @@ describe('snapshot codec', () => {
     expect(decodeSnapshot(new Uint8Array([9, 9, 9]).buffer)).toBeNull();
   });
 });
+
+describe('federation objects across signature formats', () => {
+  /** What an older peer or a persisted record holds: the same object without `alg`. */
+  const stripAlg = <T>(s: Signed<T>): Signed<T> => ({ body: s.body, key: s.key, sig: s.sig });
+  const withAlg = <T>(s: Signed<T>, alg: unknown): Signed<T> => ({ ...s, alg } as unknown as Signed<T>);
+
+  it('descriptors: legacy accepted, new accepted, unknown algorithm refused', () => {
+    const { keys, desc } = makeServer();
+    const signed = signDescriptor(desc, keys);
+    expect(signed.alg).toBe('ed25519');
+    expect(verifyDescriptor(signed, NOW).ok).toBe(true);
+    expect(verifyDescriptor(stripAlg(signed), NOW).ok).toBe(true);
+    expect(verifyDescriptor(withAlg(signed, 'ed25519+ml-dsa-65'), NOW)).toEqual({ ok: false, reason: 'bad signature' });
+    expect(verifyDescriptor(withAlg(signed, 'rsa'), NOW)).toEqual({ ok: false, reason: 'bad signature' });
+  });
+  it('tickets and envelopes: legacy accepted, unknown algorithm refused', () => {
+    const a = makeServer('A');
+    const b = makeServer('B');
+    const player = generateKeyPair();
+    const ticket = issueTicket(
+      {
+        issuer: a.id, dest: b.id, playerKey: player.publicKey,
+        passport: newPassport(idFromPublicKey(player.publicKey), 'Ada', a.id),
+        arrival: { kind: 'fold', system: `${b.id}:0` }, nonce: randomNonce(), nowMs: NOW,
+      },
+      a.keys,
+    );
+    const ctx = { selfId: b.id, playerKey: player.publicKey, nowMs: NOW };
+    expect(verifyTicket(stripAlg(ticket), ctx).ok).toBe(true);
+    expect(verifyTicket(withAlg(ticket, 'ml-dsa-65'), ctx).ok).toBe(false);
+    const env = signEnvelope(a.id, b.id, { op: 'x' }, randomNonce(), NOW, a.keys);
+    expect(verifyEnvelope(stripAlg(env), b.id, NOW).ok).toBe(true);
+    expect(verifyEnvelope(withAlg(env, 'ed25519+ml-dsa-65'), b.id, NOW).ok).toBe(false);
+  });
+});

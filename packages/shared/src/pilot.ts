@@ -6,6 +6,7 @@
  */
 import { COMMODITIES, computeShipStats, normalizeLoadout, starterLoadout, type Loadout } from './catalog.ts';
 import { MAX_NAME_LENGTH } from './constants.ts';
+import { isValidId } from './crypto.ts';
 import type { ShipBinding } from './trade.ts';
 
 export interface CargoItem {
@@ -131,7 +132,7 @@ export function sanitizePassport(input: unknown, playerId: string, opts: Sanitiz
       if (typeof item.c !== 'string' || !Object.hasOwn(COMMODITIES, item.c)) continue;
       const n = Math.min(room, nonNegInt(item.n, 1_000_000));
       if (n <= 0) continue;
-      const origin = typeof item.origin === 'string' && /^[a-z2-7]{16}$/.test(item.origin) ? item.origin : opts.issuer;
+      const origin = isValidId(item.origin) ? item.origin : opts.issuer;
       addLot(cargo, item.c, n, origin, item.sealed === true);
       room -= n;
     }
@@ -165,7 +166,7 @@ export function sanitizePassport(input: unknown, playerId: string, opts: Sanitiz
       discoveries: nonNegInt(s.discoveries, big),
       sectors: Math.max(1, nonNegInt(s.sectors, 1e6)),
     },
-    home: typeof p.home === 'string' && /^[a-z2-7]{16}$/.test(p.home) ? p.home : opts.issuer,
+    home: isValidId(p.home) ? p.home : opts.issuer,
     seq: nonNegInt(p.seq, Number.MAX_SAFE_INTEGER),
   };
 }
