@@ -25,10 +25,10 @@ import {
 import { Store, isHullBound, isSlotBound, makeConfig, newShip, type CommandResult, type Player, type PrimacyServer } from '@primacy2/server';
 import { wreckData } from '../packages/server/src/modules/salvage.ts';
 import { Bot } from './bot.ts';
-import { Cluster, testKeys } from './harness.ts';
+import { Cluster, testId, testKeys } from './harness.ts';
 
 const c = new Cluster();
-const idOf = (name: string): string => idFromPublicKey(testKeys(name).publicKey);
+const idOf = (name: string): string => testId(name);
 /** Ids are known before the servers start, so every rating is part of the first descriptor. */
 const ID = { H: idOf('THome'), P: idOf('TPartner'), U: idOf('TUnion'), C: idOf('TCheat') };
 let H: PrimacyServer;

@@ -12,6 +12,7 @@ import {
   cargoTonnes,
   computeShipStats,
   generateKeyPair,
+  generateServerKeyPair,
   idFromPublicKey,
   issueTicket,
   nearestPair,
@@ -23,7 +24,7 @@ import {
   type SystemSummary,
   type TransferTicket,
 } from '@primacy2/shared';
-import type { PrimacyServer } from '@primacy2/server';
+import { startServer, type PrimacyServer } from '@primacy2/server';
 import { Bot } from './bot.ts';
 import { Cluster } from './harness.ts';
 import { parseClientMessage } from '../packages/server/src/validate.ts';
@@ -221,8 +222,8 @@ describe('federation', () => {
     expect((await refused(A.url, { keys: bot.keys, ticket: usedTicket })).authFail).toMatchObject({ code: 'ticket' });
 
     // A ticket from a server nobody has heard of, correctly signed by that server.
-    const rogue = generateKeyPair();
-    const rogueId = idFromPublicKey(rogue.publicKey);
+    const rogue = generateServerKeyPair();
+    const rogueId = idFromPublicKey(rogue.publicKey, rogue.alg);
     const stranger = generateKeyPair();
     const forged = issueTicket(
       {
@@ -239,6 +240,20 @@ describe('federation', () => {
     // A ticket that claims to come from A but is signed with another key.
     const impostor = signBody(Domain.Ticket, { ...usedTicket.body, nonce: randomNonce() }, rogue);
     expect((await refused(B.url, { keys: bot.keys, ticket: impostor })).authFail).toMatchObject({ code: 'ticket' });
+
+    // A ticket from a server with a classical Ed25519 identity, consistent in itself.
+    const classic = generateKeyPair();
+    const classicId = idFromPublicKey(classic.publicKey);
+    const classical = issueTicket(
+      {
+        issuer: classicId, dest: B.id, playerKey: stranger.publicKey,
+        passport: newPassport(idFromPublicKey(stranger.publicKey), 'Mallory', classicId),
+        arrival: { kind: 'fold', system: `${B.id}:0` }, nonce: randomNonce(), nowMs: c.nowMs,
+      },
+      classic,
+    );
+    const classicRes = await refused(B.url, { keys: stranger, ticket: classical });
+    expect(classicRes.authFail).toMatchObject({ code: 'ticket' });
 
     // None of this disturbed the pilot who is legitimately on B.
     await c.run(2);
@@ -390,5 +405,28 @@ describe('auth signature algorithm', () => {
     for (const alg of ['ed25519+ml-dsa-65', 'rsa']) {
       expect((await refused(A.url, { name: 'Other', alg })).authFail).toMatchObject({ code: 'signature' });
     }
+  });
+});
+
+describe('server identity', () => {
+  const base = { host: '127.0.0.1', port: 0, dataDir: ':memory:', systems: 2 } as const;
+  const quiet = { autoTick: false, log: () => {} };
+
+  it('a new server gets a hybrid Ed25519 + ML-DSA-65 identity', async () => {
+    const s = await startServer(base, quiet);
+    try {
+      expect(s.world.id).toMatch(/^h65\.[a-z2-7]{32}$/);
+      expect(s.descriptor().alg).toBe('ed25519+ml-dsa-65');
+    } finally {
+      await s.stop();
+    }
+  });
+  it('refuses to start with a classical Ed25519 identity', async () => {
+    await expect(startServer(base, { ...quiet, keys: generateKeyPair() })).rejects.toThrow(/ed25519\+ml-dsa-65/);
+  });
+  it('refuses a hybrid identity whose public key does not belong to its secret', async () => {
+    const a = generateServerKeyPair();
+    const b = generateServerKeyPair();
+    await expect(startServer(base, { ...quiet, keys: { ...a, publicKey: b.publicKey } })).rejects.toThrow(/ed25519\+ml-dsa-65/);
   });
 });

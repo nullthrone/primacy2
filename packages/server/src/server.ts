@@ -14,10 +14,12 @@ import {
   TICK_RATE,
   chooseSectorCenter,
   computeShipStats,
-  generateKeyPair,
+  generateServerKeyPair,
   generateSector,
+  SERVER_SIG_ALG,
   idFromPublicKey,
   isValidId,
+  publicKeyOf,
   rulesFingerprint,
   sectorOffsets,
   signDescriptor,
@@ -31,6 +33,7 @@ import {
   type TrustLevel,
   type Vec3,
 } from '@primacy2/shared';
+import './mldsa.ts';
 import { makeConfig, type ServerConfig } from './config.ts';
 import { Federation, type FetchLike } from './federation.ts';
 import type { GameModule } from './game.ts';
@@ -70,6 +73,16 @@ export interface PrimacyServer {
   stop(): Promise<void>;
 }
 
+/** True for a well-formed key pair of `SERVER_SIG_ALG` whose public key belongs to its secret. */
+function isServerIdentity(keys: KeyPair): boolean {
+  if (keys.alg !== SERVER_SIG_ALG) return false;
+  try {
+    return publicKeyOf(keys.secretKey, SERVER_SIG_ALG) === keys.publicKey;
+  } catch {
+    return false;
+  }
+}
+
 /** Starts a server and resolves once it accepts connections. */
 export async function startServer(over: Partial<ServerConfig> = {}, opts: ServerOptions = {}): Promise<PrimacyServer> {
   let config = makeConfig(over);
@@ -86,10 +99,16 @@ export async function startServer(over: Partial<ServerConfig> = {}, opts: Server
 
   let keys = store.getKv<KeyPair>('identity');
   if (!keys) {
-    keys = opts.keys ?? generateKeyPair();
+    keys = opts.keys ?? generateServerKeyPair();
     store.setKv('identity', keys);
   }
-  const id = idFromPublicKey(keys.publicKey);
+  // Servers sign only with the hybrid algorithm. An identity of any other kind (an Ed25519 identity
+  // from a build before the switch) cannot take part in federation; there is no migration.
+  if (!isServerIdentity(keys)) {
+    store.close();
+    throw new Error(`server identity must be an ${SERVER_SIG_ALG} key pair; start with an empty data directory`);
+  }
+  const id = idFromPublicKey(keys.publicKey, keys.alg);
 
   // Listen first so that the public URL is known even with an ephemeral port (port 0).
   let handler: ((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) | null = null;

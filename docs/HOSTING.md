@@ -3,7 +3,7 @@
 > Early development: peering, sector placement, handoff, trade ratings, warp gates and tariffs work
 > today.
 
-Every PRIMACY2 server adds a sector of star systems to the shared galaxy. You need Node.js 22.13 or
+Every PRIMACY2 server adds a sector of star systems to the shared galaxy. You need Node.js 24.6 or
 newer; there is nothing to compile.
 
 ```sh
@@ -158,8 +158,10 @@ The database in `dataDir` holds your server key. The key *is* your sector: other
 by it, and pilots who left through your sector return to it. If you lose the database, you lose the
 sector's identity and its pilots' local records. Never share the database file.
 
-Signatures name their algorithm (Ed25519 today, see `docs/ARCHITECTURE.md`, "Signatures and
-algorithms"). Servers that do not yet send it remain fully compatible in both directions.
+The server key is a hybrid of Ed25519 and ML-DSA-65 (FIPS 204), and every server-to-server signature
+uses both (see `docs/ARCHITECTURE.md`, "Signatures and algorithms"). Servers with a classical Ed25519
+key are refused. A database that holds an Ed25519 key from an earlier build does not start: begin
+with an empty `dataDir`.
 
 ## Endpoints
 

@@ -214,7 +214,8 @@ const cmd = (t: TestPilot, command: Parameters<World['handleCommand']>[1]) =>
   world.handleCommand(t.p, command) as Promise<{ ok: boolean; err?: string; data?: unknown }>;
 
 beforeAll(async () => {
-  S = await c.start({ name: 'Landing' });
+  // A fixed identity whose capital has a ground base on a turning moon, a station and a ring field.
+  S = await c.start({ name: 'Landing' }, 'Landing-18');
   world = S.world;
   def = world.defs.get(`${world.id}:0`)!;
   const found = def.sites.find((s) => s.kind === 'base');

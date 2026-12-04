@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMMODITIES, HULLS, starterLoadout } from './catalog.ts';
 import { PROTOCOL_VERSION } from './constants.ts';
-import { generateKeyPair, idFromPublicKey } from './crypto.ts';
+import { generateServerKeyPair, idFromPublicKey } from './crypto.ts';
 import { signDescriptor, verifyDescriptor, type ServerDescriptor, type TrustLevel } from './federation.ts';
 import { sanitizePassport, type CargoItem } from './pilot.ts';
 import {
@@ -97,8 +97,8 @@ describe('effective tier', () => {
 
 describe('trade policy in a descriptor', () => {
   const NOW = 1_800_000_000_000;
-  const keys = generateKeyPair();
-  const id = idFromPublicKey(keys.publicKey);
+  const keys = generateServerKeyPair();
+  const id = idFromPublicKey(keys.publicKey, keys.alg);
   const base = (): ServerDescriptor => ({
     v: 1, id, name: 'Alpha', url: 'http://localhost:8420', proto: PROTOCOL_VERSION, version: '0.1.0',
     pos: [10, 0, -5], radius: 18,

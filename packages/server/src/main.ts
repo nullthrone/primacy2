@@ -4,7 +4,7 @@
 import { loadConfig } from './config.ts';
 import { startServer } from './server.ts';
 
-// `node:sqlite` is stable enough for this use but still prints an experimental warning on Node 22.
+// `node:sqlite` is stable enough for this use; some Node.js releases still print an experimental warning.
 const emitWarning = process.emitWarning.bind(process);
 process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
   const text = typeof warning === 'string' ? warning : warning.message;

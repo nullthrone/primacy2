@@ -22,10 +22,10 @@ import { gateProjects } from '../packages/server/src/modules/gates.ts';
 import { onKill, lawOf } from '../packages/server/src/modules/combat/law.ts';
 import { wreckData } from '../packages/server/src/modules/salvage.ts';
 import { Bot } from './bot.ts';
-import { Cluster, testKeys } from './harness.ts';
+import { Cluster, testId, testKeys } from './harness.ts';
 
 const c = new Cluster();
-const idOf = (name: string): string => idFromPublicKey(testKeys(name).publicKey);
+const idOf = (name: string): string => testId(name);
 const ID = { H: idOf('SHome'), P: idOf('SPartner'), C: idOf('SCheat') };
 let H: PrimacyServer;
 let P: PrimacyServer;

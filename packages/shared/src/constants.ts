@@ -152,4 +152,6 @@ export const MAX_SYSTEMS_PER_SECTOR = 64;
 /** Server ids a descriptor may list per trade rating. */
 export const MAX_RATED_PEERS = 256;
 export const MAX_DESCRIPTOR_BYTES = 256 * 1024;
+/** Longest gate link id: two server ids (a hybrid id has 36 characters) joined by `-`, with room to spare. */
+export const MAX_LINK_ID_LENGTH = 96;
 export const MAX_MESSAGE_BYTES = 64 * 1024;

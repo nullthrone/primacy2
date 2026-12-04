@@ -140,7 +140,8 @@ const OPEN: Vec3 = [20_000, 0, 0];
 const ahead = (p: Vec3, metres: number): Vec3 => [p[0], p[1], p[2] - metres];
 
 beforeAll(async () => {
-  S = await c.start({ name: 'Combat', seed: 'combat' });
+  // The sector depends on the server id; this fixed identity's port keeps the dogfight clear of the station.
+  S = await c.start({ name: 'Combat', seed: 'combat' }, 'Combat-1');
   world = S.world;
   // NPCs would wander into the firing lines; they get their own tests below.
   npcIndex = world.modules.findIndex((m) => m.name === 'npc');
